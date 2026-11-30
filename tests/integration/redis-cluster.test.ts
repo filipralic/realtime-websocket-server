@@ -50,13 +50,14 @@ describe.runIf(REDIS_URL)('cluster over Redis', () => {
     const ids: string[][] = clients.map(() => []);
     clients.forEach((c, i) => c.on('message', (m) => ids[i]!.push(m.id)));
     await Promise.all(clients.map((c) => connectAndJoin(c, room)));
+    // 15 per client stays inside the per-connection rate-limit burst (20, incl. join + ping).
     await Promise.all(
-      clients.flatMap((c, i) => Array.from({ length: 25 }, (_, j) => c.send(room, `${i}-${j}`))),
+      clients.flatMap((c, i) => Array.from({ length: 15 }, (_, j) => c.send(room, `${i}-${j}`))),
     );
     await waitFor(
-      () => ids.every((l) => l.length === 150),
+      () => ids.every((l) => l.length === 90),
       10_000,
-      'all 150 messages on every client',
+      'all 90 messages on every client',
     );
     const sorted = [...ids[0]!].sort(compareMessageIds);
     for (const list of ids) expect(list).toEqual(sorted);
