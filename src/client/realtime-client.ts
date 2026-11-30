@@ -197,7 +197,17 @@ export class RealtimeClient {
 
     const base = typeof this.o.url === 'function' ? this.o.url() : this.o.url;
     const url = `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
-    const ws = new this.o.WebSocketImpl(url);
+    let ws: WebSocket;
+    try {
+      ws = new this.o.WebSocketImpl(url);
+    } catch (err) {
+      // The constructor itself can throw (invalid URL, blocked port...): still keep retrying.
+      this.emit('error', {
+        type: 'client-error',
+        message: `connect failed: ${(err as Error).message}`,
+      });
+      return this.scheduleReconnect(CloseCode.TRY_AGAIN_LATER);
+    }
     this.ws = ws;
 
     ws.onmessage = (event) => this.onFrame(String(event.data));
@@ -314,6 +324,9 @@ export class RealtimeClient {
         return this.onOpenAndWelcomed(msg);
       case 'joined':
         for (const m of msg.history) this.acceptMessage(m);
+        // Always hold a cursor after joining - even for an empty room ("0-0") - so the next
+        // reconnect RESUMES instead of re-joining fresh and getting only the latest N messages.
+        if (!this.lastSeen.has(msg.room)) this.lastSeen.set(msg.room, '0-0');
         this.emit('joined', msg);
         // Flush the outbox for this room: un-acked messages are re-sent, the server de-dups.
         for (const { frame } of this.outbox.values())

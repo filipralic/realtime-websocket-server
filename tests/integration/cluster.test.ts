@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CloseCode } from '../../src/protocol/types.js';
 import {
@@ -85,6 +86,23 @@ describe('multi-node cluster (shared broker)', () => {
       expect(b.messages).toEqual(['before', 'missed-1', 'missed-2', 'missed-3']);
     });
 
+    it('resumes even if the client had received nothing before the drop (empty-room cursor)', async () => {
+      const alice = client('alice', nodes[0]!.wsUrl);
+      const bob = client('bob', nodes[1]!.wsUrl, {
+        backoff: { initialMs: 300, maxMs: 300, factor: 1 },
+        random: () => 0.999,
+      });
+      await connectAndJoin(alice, 'quiet');
+      const b = await connectAndJoin(bob, 'quiet');
+
+      bob.simulateNetworkDrop();
+      await alice.send('quiet', 'first ever message');
+
+      await waitFor(() => b.joined.length === 2, 3000, 'rejoin');
+      expect(b.joined[1]).toMatchObject({ resumed: true, history: 1 });
+      expect(b.messages).toEqual(['first ever message']);
+    });
+
     it('queues messages sent while offline and delivers them once after reconnecting', async () => {
       const alice = client('alice', nodes[0]!.wsUrl);
       const bob = client('bob', nodes[1]!.wsUrl, {
@@ -141,7 +159,12 @@ describe('multi-node cluster (shared broker)', () => {
 
     it('backs off with growing delays while the server is unreachable', async () => {
       const delays: number[] = [];
-      const c = client('dave', 'ws://127.0.0.1:1/ws', { random: () => 0.999 }); // nothing listens on port 1
+      // A port that was just released, so nothing is listening on it.
+      const probe = createServer();
+      await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+      const { port } = probe.address() as AddressInfo;
+      await new Promise((resolve) => probe.close(resolve));
+      const c = client('dave', `ws://127.0.0.1:${port}/ws`, { random: () => 0.999 });
       c.on('reconnecting', (r) => delays.push(r.delayMs));
       c.connect();
       await waitFor(() => delays.length >= 5, 5000, 'retries');

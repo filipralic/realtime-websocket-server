@@ -151,7 +151,7 @@ _Go offline_, or the **20 s token** option to watch expiry and refresh happen li
 ## Testing
 
 ```bash
-npm test                    # 45 tests; no Redis needed
+npm test                    # 46 tests; no Redis needed
 REDIS_URL=redis://localhost:6379/1 npm test   # + cluster tests over real Redis
 ```
 
