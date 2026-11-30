@@ -74,6 +74,8 @@ export const CloseCode = {
   SLOW_CONSUMER: 4009,
   /** Client-side: no pong received in time, connection considered dead. */
   HEARTBEAT_TIMEOUT: 4010,
+  /** Client-side: connection attempt not completed in time. */
+  CONNECT_TIMEOUT: 4011,
 } as const;
 
 /** Close codes after which reconnecting would just fail again. */

@@ -19,6 +19,8 @@ export interface RealtimeClientOptions {
   /** App-level heartbeat: browsers can't see protocol pings, so the client checks liveness itself. */
   heartbeatIntervalMs?: number;
   heartbeatTimeoutMs?: number;
+  /** Give up on a connection attempt that hasn't been welcomed within this time. */
+  connectTimeoutMs?: number;
   /** Max messages kept in the outbox while offline. */
   maxOutbox?: number;
   WebSocketImpl?: typeof WebSocket;
@@ -70,6 +72,7 @@ export class RealtimeClient {
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private heartbeatDeadline?: ReturnType<typeof setTimeout>;
+  private connectTimer?: ReturnType<typeof setTimeout>;
   private readonly rooms = new Set<string>();
   private readonly lastSeen = new Map<string, string>();
   private readonly outbox = new Map<string, PendingMessage>();
@@ -84,6 +87,7 @@ export class RealtimeClient {
     this.o = {
       heartbeatIntervalMs: 20_000,
       heartbeatTimeoutMs: 10_000,
+      connectTimeoutMs: 10_000,
       maxOutbox: 100,
       WebSocketImpl: globalThis.WebSocket,
       random: Math.random,
@@ -135,6 +139,7 @@ export class RealtimeClient {
   disconnect(): void {
     this.manualClose = true;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.connectTimer);
     this.stopHeartbeat();
     this.ws?.close(CloseCode.NORMAL, 'Client disconnect');
     this.setState('closed');
@@ -215,11 +220,21 @@ export class RealtimeClient {
       if (this.ws !== ws) return; // a socket we already abandoned
       this.handleClose(event.code, event.reason);
     };
-    // 'error' is always followed by 'close'; reconnection is handled there.
-    ws.onerror = () => undefined;
+    // Per spec 'error' is followed by 'close', but some runtimes (e.g. Node 22's WebSocket on a
+    // refused connection) only fire 'error'. Treat it as fatal for this socket either way.
+    ws.onerror = () => {
+      if (this.ws === ws) this.dropConnection(1006, 'Connection error');
+    };
+    // Last line of defence: an attempt that hangs (blackholed SYN, stuck proxy) is abandoned.
+    clearTimeout(this.connectTimer);
+    this.connectTimer = setTimeout(() => {
+      if (this.ws === ws && this._state !== 'open')
+        this.dropConnection(CloseCode.CONNECT_TIMEOUT, 'Connect timeout');
+    }, this.o.connectTimeoutMs);
   }
 
   private onOpenAndWelcomed(welcome: Events['welcome']): void {
+    clearTimeout(this.connectTimer);
     this.session = welcome;
     this.attempt = 0; // healthy connection: reset backoff
     this.setState('open');
@@ -236,6 +251,7 @@ export class RealtimeClient {
   }
 
   private handleClose(code: number, reason: string): void {
+    clearTimeout(this.connectTimer);
     this.stopHeartbeat();
     this.ws = undefined;
     this.emit('close', { code, reason });
@@ -258,8 +274,9 @@ export class RealtimeClient {
     this.ws = undefined;
     ws.onclose = null;
     ws.onmessage = null;
+    ws.onerror = null;
     try {
-      ws.close(code, reason);
+      ws.close(); // abandon; no close code needed for a socket we're discarding
     } catch {
       /* already closing */
     }
