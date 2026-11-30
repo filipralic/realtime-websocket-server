@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { compareMessageIds } from '../../src/protocol/types.js';
 import { createRedisAdapters } from '../../src/scaling/redis.js';
 import {
   connectAndJoin,
@@ -37,6 +38,28 @@ describe.runIf(REDIS_URL)('cluster over Redis', () => {
     const recs = await Promise.all(clients.map((c) => connectAndJoin(c, room)));
     await clients[0]!.send(room, 'to everyone');
     await waitFor(() => recs.every((r) => r.messages.includes('to everyone')), 3000, 'fan-out');
+    clients.forEach((c) => c.disconnect());
+  });
+
+  it('delivers every message, in id order, when all nodes publish concurrently', async () => {
+    // Regression test: separate XADD + PUBLISH let publish order diverge from id order across
+    // nodes, and clients dropped "older" ids as already seen. See HistoryStore.appendAndPublish.
+    const clients = Array.from({ length: 6 }, (_, i) =>
+      createClient(`user${i}`, nodes[i % 3]!.wsUrl),
+    );
+    const ids: string[][] = clients.map(() => []);
+    clients.forEach((c, i) => c.on('message', (m) => ids[i]!.push(m.id)));
+    await Promise.all(clients.map((c) => connectAndJoin(c, room)));
+    await Promise.all(
+      clients.flatMap((c, i) => Array.from({ length: 25 }, (_, j) => c.send(room, `${i}-${j}`))),
+    );
+    await waitFor(
+      () => ids.every((l) => l.length === 150),
+      10_000,
+      'all 150 messages on every client',
+    );
+    const sorted = [...ids[0]!].sort(compareMessageIds);
+    for (const list of ids) expect(list).toEqual(sorted);
     clients.forEach((c) => c.disconnect());
   });
 

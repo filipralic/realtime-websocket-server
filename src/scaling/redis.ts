@@ -43,27 +43,48 @@ export class RedisBroker implements Broker {
  * Per-room history in a Redis Stream. XADD assigns strictly increasing "<ms>-<seq>" ids,
  * which double as resume cursors; MAXLEN ~ caps memory per room.
  */
+/**
+ * XADD + PUBLISH in one Lua script. Redis runs scripts one at a time, so across ALL nodes the
+ * publish order equals the stream-id order. The envelope is built by string concatenation
+ * (not cjson) so numbers and text round-trip byte-for-byte.
+ */
+const APPEND_AND_PUBLISH = `
+local id = redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[1], '*', 'data', ARGV[2])
+redis.call('PUBLISH', ARGV[3], '{"kind":"message","message":{"id":"' .. id .. '",' .. string.sub(ARGV[2], 2) .. '}')
+return id
+`;
+
+type RedisWithScripts = Redis & {
+  appendAndPublish(key: string, maxLen: string, data: string, channel: string): Promise<string>;
+};
+
 export class RedisHistory implements HistoryStore {
+  private readonly redis: RedisWithScripts;
+
   constructor(
-    private readonly redis: Redis,
+    redis: Redis,
     private readonly maxPerRoom = 1000,
-  ) {}
+  ) {
+    redis.defineCommand('appendAndPublish', { numberOfKeys: 1, lua: APPEND_AND_PUBLISH });
+    this.redis = redis as RedisWithScripts;
+  }
 
   private key(room: string) {
     return `history:${room}`;
   }
 
-  async append(room: string, message: Omit<ChatMessage, 'id'>): Promise<ChatMessage> {
-    const id = await this.redis.xadd(
+  async appendAndPublish(
+    room: string,
+    message: Omit<ChatMessage, 'id'>,
+    channel: string,
+  ): Promise<ChatMessage> {
+    const id = await this.redis.appendAndPublish(
       this.key(room),
-      'MAXLEN',
-      '~',
       String(this.maxPerRoom),
-      '*',
-      'data',
       JSON.stringify(message),
+      channel,
     );
-    return { ...message, id: id! };
+    return { ...message, id };
   }
 
   async range(room: string, afterId: string | undefined, limit: number): Promise<ChatMessage[]> {

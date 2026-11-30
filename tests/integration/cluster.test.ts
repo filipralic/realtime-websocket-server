@@ -44,6 +44,19 @@ describe('multi-node cluster (shared broker)', () => {
     expect(a.messages).toEqual(['hello from node-1']); // sender gets the canonical copy too
   });
 
+  it('delivers every message to everyone when many clients on different nodes send concurrently', async () => {
+    const clients = ['a', 'b', 'c', 'd'].map((u, i) => client(u, nodes[i % 2]!.wsUrl));
+    const recs = await Promise.all(clients.map((c) => connectAndJoin(c, 'busy')));
+    await Promise.all(
+      clients.flatMap((c, i) => Array.from({ length: 15 }, (_, j) => c.send('busy', `${i}-${j}`))),
+    );
+    await waitFor(
+      () => recs.every((r) => r.messages.length === 60),
+      5000,
+      'all 60 messages everywhere',
+    );
+  });
+
   it('shares presence across nodes and announces when the last connection leaves', async () => {
     const alice = client('alice', nodes[0]!.wsUrl);
     const bob = client('bob', nodes[1]!.wsUrl);

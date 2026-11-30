@@ -16,7 +16,19 @@ export interface Broker {
 
 /** Durable, ordered per-room log (Redis Streams). Lets reconnecting clients catch up. */
 export interface HistoryStore {
-  append(room: string, message: Omit<ChatMessage, 'id'>): Promise<ChatMessage>;
+  /**
+   * Appends the message (assigning its id) AND publishes `{ kind: 'message', message }` to
+   * `channel` as ONE atomic step.
+   *
+   * Doing these separately is a real bug with several nodes: node A gets id 5, node B gets id 6,
+   * but B publishes first, so subscribers see 6 before 5, and a client whose resume cursor is
+   * already at 6 discards 5 as "seen". Atomic append+publish makes delivery order == id order.
+   */
+  appendAndPublish(
+    room: string,
+    message: Omit<ChatMessage, 'id'>,
+    channel: string,
+  ): Promise<ChatMessage>;
   /** Messages with id > afterId (oldest first), or the latest `limit` if afterId is omitted. */
   range(room: string, afterId: string | undefined, limit: number): Promise<ChatMessage[]>;
 }

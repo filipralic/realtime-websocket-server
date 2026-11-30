@@ -340,15 +340,13 @@ export class RealtimeServer {
       return;
     }
 
-    const message = await history.append(room, {
+    // Stored and broadcast atomically (see HistoryStore.appendAndPublish).
+    const message = await history.appendAndPublish(
       room,
-      from: conn.userId,
-      text,
-      ts: Date.now(),
-      clientMsgId,
-    });
+      { room, from: conn.userId, text, ts: Date.now(), clientMsgId },
+      roomChannel(room),
+    );
     await dedup.put(dedupKey, message.id, this.o.dedupTtlMs);
-    await this.publish(room, { kind: 'message', message });
     conn.send({ type: 'ack', clientMsgId, id: message.id, duplicate: false });
   }
 

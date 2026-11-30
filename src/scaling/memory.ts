@@ -48,9 +48,23 @@ export class MemoryHistory implements HistoryStore {
   private lastMs = 0;
   private seq = 0;
 
-  constructor(private readonly maxPerRoom = 1000) {}
+  constructor(
+    private readonly broker: Broker | null = null,
+    private readonly maxPerRoom = 1000,
+  ) {}
 
-  async append(room: string, message: Omit<ChatMessage, 'id'>): Promise<ChatMessage> {
+  async appendAndPublish(
+    room: string,
+    message: Omit<ChatMessage, 'id'>,
+    channel: string,
+  ): Promise<ChatMessage> {
+    // No await between assigning the id and publishing: atomic within the event loop.
+    const stored = this.append(room, message);
+    void this.broker?.publish(channel, JSON.stringify({ kind: 'message', message: stored }));
+    return stored;
+  }
+
+  private append(room: string, message: Omit<ChatMessage, 'id'>): ChatMessage {
     const now = Date.now();
     if (now > this.lastMs) {
       this.lastMs = now;
@@ -119,9 +133,10 @@ export class MemoryDedup implements DedupStore {
 
 /** Adapters for one node. Pass `shareWith` to simulate another node on the same backing stores. */
 export const createMemoryAdapters = (shareWith?: ScalingAdapters & { broker: MemoryBroker }) => {
+  const broker = shareWith ? shareWith.broker.fork() : new MemoryBroker();
   const adapters = {
-    broker: shareWith ? shareWith.broker.fork() : new MemoryBroker(),
-    history: shareWith?.history ?? new MemoryHistory(),
+    broker,
+    history: shareWith?.history ?? new MemoryHistory(broker),
     presence: shareWith?.presence ?? new MemoryPresence(),
     dedup: shareWith?.dedup ?? new MemoryDedup(),
     close: async () => adapters.broker.close(),

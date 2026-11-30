@@ -53,9 +53,15 @@ flowchart LR
   classDef c fill:none
 ```
 
-**Message path:** client → any node → validate, rate-limit, de-duplicate → `XADD` to the room's stream (which assigns a
-monotonic id) → `PUBLISH room:<name>` → **every** node subscribed to that room writes it to its local sockets → `ack`
-back to the sender.
+**Message path:** client → any node → validate, rate-limit, de-duplicate → **one atomic Lua script** that runs `XADD`
+(assigning a monotonic id) and `PUBLISH room:<name>` → **every** node subscribed to that room writes it to its local
+sockets → `ack` back to the sender.
+
+> **Why atomic?** The first version ran `XADD` and `PUBLISH` as two calls. With several nodes, node A could get id 5 and
+> node B id 6, but B's publish arrived first. Clients then saw 6 before 5, and because the resume cursor had already
+> moved past 5, they discarded it as "already seen". CI's 3-node load test caught this (only 59% of messages delivered).
+> Redis runs Lua scripts one at a time, so publish order now always equals id order, and the load test fails the build
+> on any missing message.
 
 Each node only holds its **own** sockets in memory, plus indexes by user and room
 ([`connection-registry.ts`](src/server/connection-registry.ts)). A node subscribes to a room's channel while it has at
@@ -152,7 +158,7 @@ _Go offline_, or the **20 s token** option to watch expiry and refresh happen li
 ## Testing
 
 ```bash
-npm test                    # 50 tests; no Redis needed
+npm test                    # 51 tests; no Redis needed
 REDIS_URL=redis://localhost:6379/1 npm test   # + cluster tests over real Redis
 ```
 

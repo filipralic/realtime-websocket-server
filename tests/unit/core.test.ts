@@ -58,7 +58,15 @@ describe('in-memory adapters', () => {
     const h = new MemoryHistory();
     const ids = [];
     for (const text of ['a', 'b', 'c'])
-      ids.push((await h.append('r', { room: 'r', from: 'u', text, ts: 0, clientMsgId: text })).id);
+      ids.push(
+        (
+          await h.appendAndPublish(
+            'r',
+            { room: 'r', from: 'u', text, ts: 0, clientMsgId: text },
+            'room:r',
+          )
+        ).id,
+      );
     expect((await h.range('r', ids[0], 10)).map((m) => m.text)).toEqual(['b', 'c']);
     expect((await h.range('r', undefined, 2)).map((m) => m.text)).toEqual(['b', 'c']);
     expect(compareMessageIds(ids[0]!, ids[1]!)).toBeLessThan(0);

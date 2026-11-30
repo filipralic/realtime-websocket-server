@@ -57,3 +57,7 @@ const pct = (p: number) =>
   latencies[Math.min(latencies.length - 1, Math.floor((p / 100) * latencies.length))];
 console.log(`Delivered ${latencies.length}/${expected} messages`);
 console.log(`Latency ms: p50=${pct(50)} p95=${pct(95)} p99=${pct(99)} max=${latencies.at(-1)}`);
+if (latencies.length < expected) {
+  console.error(`FAIL: ${expected - latencies.length} messages were not delivered`);
+  process.exit(1);
+}
