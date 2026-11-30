@@ -1,0 +1,49 @@
+{
+  "name": "realtime-websocket-server",
+  "version": "1.0.0",
+  "description": "Horizontally scalable real-time WebSocket server: JWT auth, connection management, reconnection with message resume, Redis pub/sub fan-out.",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.build.json && npm run build:client",
+    "build:client": "esbuild src/client/index.ts --bundle --format=esm --target=es2022 --minify --sourcemap --outfile=public/realtime-client.js",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:coverage": "vitest run --coverage",
+    "smoke": "tsx scripts/smoke.ts",
+    "load": "tsx scripts/load-test.ts"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "ioredis": "^6.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "pino": "^10.4.0",
+    "prom-client": "^15.1.3",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}

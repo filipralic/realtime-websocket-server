@@ -1,0 +1,41 @@
+# nginx (load balancer) -> 3 WebSocket nodes -> Redis (pub/sub + streams + presence)
+#
+#   docker compose up --build -d
+#   open http://localhost:8080          (open it in several tabs: they land on different nodes)
+#   docker compose up -d --scale ws=5   (scale out)
+#   docker compose restart ws           (rolling restart: clients fail over, no messages lost)
+name: realtime
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports: ['8080:80']
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      ws:
+        condition: service_healthy
+
+  ws:
+    build: .
+    deploy:
+      replicas: 3
+    stop_grace_period: 15s
+    environment:
+      PORT: 8080
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      LOG_LEVEL: info
+      HEARTBEAT_INTERVAL_MS: 15000
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10

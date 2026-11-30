@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Realtime Demo</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%2316a34a%22/></svg>"
+    />
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --panel: #ffffff;
+        --text: #1d2330;
+        --muted: #667085;
+        --border: #e3e6ec;
+        --accent: #2563eb;
+        --ok: #16a34a;
+        --warn: #d97706;
+        --bad: #dc2626;
+        --mine: #e8f0fe;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1218;
+          --panel: #171b23;
+          --text: #e6e9ef;
+          --muted: #98a2b3;
+          --border: #2a303c;
+          --accent: #60a5fa;
+          --mine: #1e2a44;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header h1 {
+        font-size: 16px;
+        margin: 0 auto 0 0;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        font-size: 12px;
+        background: var(--panel);
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .dot.open {
+        background: var(--ok);
+      }
+      .dot.connecting,
+      .dot.reconnecting {
+        background: var(--warn);
+      }
+      .dot.closed {
+        background: var(--bad);
+      }
+      main {
+        display: grid;
+        grid-template-columns: 1fr 300px;
+        gap: 16px;
+        padding: 16px;
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      @media (max-width: 860px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        min-width: 0;
+      }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 7px 10px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--text);
+      }
+      button {
+        cursor: pointer;
+        background: var(--accent);
+        color: #fff;
+        border-color: transparent;
+      }
+      button.secondary {
+        background: transparent;
+        color: var(--text);
+        border-color: var(--border);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .row input[type='text'] {
+        flex: 1;
+        min-width: 120px;
+      }
+      #messages {
+        height: 380px;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        margin: 10px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .msg {
+        padding: 6px 10px;
+        border-radius: 8px;
+        max-width: 85%;
+        overflow-wrap: anywhere;
+      }
+      .msg.mine {
+        background: var(--mine);
+        align-self: flex-end;
+      }
+      .msg .meta {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .msg.pending {
+        opacity: 0.6;
+      }
+      .system {
+        font-size: 12px;
+        color: var(--muted);
+        text-align: center;
+      }
+      #log {
+        font:
+          12px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        height: 260px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+        font-size: 13px;
+        margin-bottom: 12px;
+      }
+      .stats dt {
+        color: var(--muted);
+      }
+      .stats dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      #typing {
+        font-size: 12px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 8px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Realtime WebSocket demo</h1>
+      <span class="badge"><span id="dot" class="dot"></span><span id="state">idle</span></span>
+      <span class="badge">node: <strong id="node">-</strong></span>
+      <span class="badge">rtt: <strong id="rtt">-</strong></span>
+    </header>
+    <main>
+      <section>
+        <form id="login" class="row">
+          <input
+            id="username"
+            type="text"
+            placeholder="Your name"
+            required
+            pattern="[A-Za-z0-9_\-]{2,32}"
+          />
+          <label class="row" style="gap: 4px"
+            ><input id="shortToken" type="checkbox" /> 20s token</label
+          >
+          <button>Connect</button>
+        </form>
+        <div id="chat" hidden>
+          <div class="row" style="margin-top: 10px">
+            <strong># <span id="room">general</span></strong>
+            <span style="margin-left: auto" class="row">
+              <button
+                id="drop"
+                class="secondary"
+                type="button"
+                title="Abandon the socket without a close handshake"
+              >
+                Simulate network drop
+              </button>
+              <button id="offline" class="secondary" type="button">Go offline</button>
+            </span>
+          </div>
+          <div id="messages"></div>
+          <div id="typing"></div>
+          <form id="composer" class="row">
+            <input
+              id="text"
+              type="text"
+              placeholder="Message… (works offline too: it's queued and sent on reconnect)"
+              autocomplete="off"
+            />
+            <button>Send</button>
+          </form>
+          <p class="hint">
+            Open this page in two tabs. Behind the load balancer each tab may land on a different
+            node, and messages still arrive (Redis pub/sub). Try "Go offline", send a few messages
+            from the other tab, then come back online: the missed messages are replayed.
+          </p>
+        </div>
+      </section>
+      <aside style="display: grid; gap: 16px; align-content: start">
+        <section>
+          <h2>Connection</h2>
+          <dl class="stats">
+            <dt>user</dt>
+            <dd id="user">-</dd>
+            <dt>connection</dt>
+            <dd id="conn">-</dd>
+            <dt>token expires</dt>
+            <dd id="exp">-</dd>
+            <dt>reconnects</dt>
+            <dd id="reconnects">0</dd>
+            <dt>outbox</dt>
+            <dd id="outbox">0</dd>
+          </dl>
+          <h2>Online</h2>
+          <div id="members" class="row"></div>
+        </section>
+        <section>
+          <h2>Event log</h2>
+          <div id="log"></div>
+        </section>
+      </aside>
+    </main>
+
+    <script type="module">
+      import { RealtimeClient } from './realtime-client.js';
+
+      const $ = (id) => document.getElementById(id);
+      const ROOM = 'general';
+      let client;
+      let reconnects = 0;
+      let online = true;
+
+      const log = (text) => {
+        const line = `${new Date().toLocaleTimeString()}  ${text}\n`;
+        $('log').textContent = line + $('log').textContent;
+      };
+      const system = (text) => {
+        const el = document.createElement('div');
+        el.className = 'system';
+        el.textContent = text;
+        $('messages').append(el);
+        $('messages').scrollTop = $('messages').scrollHeight;
+      };
+      const render = (m, pending = false) => {
+        const el = document.createElement('div');
+        el.className = `msg${m.from === client.session?.userId || pending ? ' mine' : ''}${pending ? ' pending' : ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = pending
+          ? 'sending…'
+          : `${m.from} · ${new Date(m.ts).toLocaleTimeString()} · ${m.id}`;
+        const body = document.createElement('div');
+        body.textContent = m.text;
+        el.append(meta, body);
+        $('messages').append(el);
+        $('messages').scrollTop = $('messages').scrollHeight;
+        return el;
+      };
+      const refreshOutbox = () => ($('outbox').textContent = client.pendingCount);
+
+      $('login').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const username = $('username').value.trim();
+        const ttlSeconds = $('shortToken').checked ? 20 : undefined;
+        const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+
+        client = new RealtimeClient({
+          url: wsUrl,
+          // Called before every (re)connect. A real app would refresh via its identity provider.
+          getToken: async ({ forceRefresh }) => {
+            if (!online) throw new Error('offline (simulated)');
+            const res = await fetch('/auth/token', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ username, ttlSeconds }),
+            });
+            if (!res.ok) throw new Error(`token request failed: ${res.status}`);
+            if (forceRefresh) log('🔑 token expired: fetched a fresh one');
+            return (await res.json()).token;
+          },
+          heartbeatIntervalMs: 10_000,
+          heartbeatTimeoutMs: 5_000,
+        });
+
+        client.on('state', (s) => {
+          $('state').textContent = s;
+          $('dot').className = `dot ${s}`;
+          log(`state → ${s}`);
+        });
+        client.on('welcome', (w) => {
+          $('node').textContent = w.nodeId;
+          $('user').textContent = w.userId;
+          $('conn').textContent = w.connectionId.slice(0, 8);
+          $('exp').textContent = new Date(w.tokenExpiresAt).toLocaleTimeString();
+          log(`✅ connected to node ${w.nodeId}`);
+        });
+        client.on('joined', (j) => {
+          log(
+            `joined #${j.room}${j.resumed ? ` (resumed, ${j.history.length} missed message(s) replayed)` : ''}`,
+          );
+          if (j.resumed && j.history.length)
+            system(`— ${j.history.length} message(s) you missed while disconnected —`);
+          renderMembers(j.members);
+        });
+        client.on('message', (m) => render(m));
+        client.on('ack', () => refreshOutbox());
+        client.on('presence', (p) => {
+          renderMembers(p.members);
+          if (p.userId !== client.session?.userId) system(`${p.userId} is ${p.status}`);
+        });
+        let typingTimer;
+        client.on('typing', (t) => {
+          $('typing').textContent = `${t.userId} is typing…`;
+          clearTimeout(typingTimer);
+          typingTimer = setTimeout(() => ($('typing').textContent = ''), 2000);
+        });
+        client.on('latency', (l) => ($('rtt').textContent = `${l.ms} ms`));
+        client.on('close', (c) => log(`⚠️ closed: ${c.code}${c.reason ? ` (${c.reason})` : ''}`));
+        client.on('reconnecting', (r) => {
+          $('reconnects').textContent = ++reconnects;
+          log(`↻ reconnect #${r.attempt} in ${r.delayMs} ms (close code ${r.code})`);
+        });
+        client.on('error', (e) => log(`❌ ${e.code ?? e.type}: ${e.message}`));
+
+        client.connect();
+        client.join(ROOM);
+        $('login').hidden = true;
+        $('chat').hidden = false;
+        $('text').focus();
+      });
+
+      const renderMembers = (members) => {
+        $('members').replaceChildren(
+          ...members.map((m) => {
+            const el = document.createElement('span');
+            el.className = 'badge';
+            el.innerHTML = '<span class="dot open"></span>';
+            el.append(m);
+            return el;
+          }),
+        );
+      };
+
+      $('composer').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = $('text').value.trim();
+        if (!text) return;
+        $('text').value = '';
+        const promise = client.send(ROOM, text);
+        refreshOutbox();
+        // Optimistic UI: show a "sending…" bubble until the server acks; the stored message
+        // then arrives through the normal broadcast (possibly after a reconnect).
+        const el = render({ text }, true);
+        promise.then(() => {
+          el.remove();
+          refreshOutbox();
+        });
+      });
+
+      let lastTyping = 0;
+      $('text').addEventListener('input', () => {
+        if (Date.now() - lastTyping > 1500) {
+          lastTyping = Date.now();
+          client?.typing(ROOM);
+        }
+      });
+
+      $('drop').addEventListener('click', () => {
+        log('💥 simulating network drop');
+        client.simulateNetworkDrop();
+      });
+
+      $('offline').addEventListener('click', () => {
+        online = !online;
+        $('offline').textContent = online ? 'Go offline' : 'Go online';
+        if (!online) {
+          log('📴 offline: reconnect attempts will fail and back off');
+          client.simulateNetworkDrop();
+        } else {
+          log('📶 back online');
+          window.dispatchEvent(new Event('online'));
+        }
+      });
+    </script>
+  </body>
+</html>
