@@ -74,6 +74,7 @@ handles it:
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Exponential backoff + full jitter** (`random(0, min(cap, base·2ⁿ))`) | After a node restart, thousands of clients reconnect spread out instead of all at once, so the remaining nodes don't get stampeded. The attempt counter only resets once a connection is _healthy_ (welcome received), so a flapping server can't cause a tight loop |
 | **Close-code strategy**                                                | `1012` server restart → reconnect within ~1 s (the LB picks a healthy node) · `4001` token expired → fetch a **fresh token**, then reconnect · `4009` slow consumer → reconnect and resume · `1008` policy violation → **stop** retrying                             |
+| **Failure detection**                                                  | A connection error is treated as fatal for that socket even if the runtime never fires `close` (Node 22's WebSocket does exactly that on a refused connection, which CI caught). Attempts that hang are abandoned after a connect timeout                            |
 | **App-level heartbeat**                                                | Browsers can't see protocol pings, and a half-open TCP connection can look "open" for minutes. The client pings, and if no pong arrives in time it drops the socket and reconnects                                                                                   |
 | **Resume cursor**                                                      | The client tracks the last message id per room and re-joins with `since`. The server replays exactly what was missed from the Redis Stream                                                                                                                           |
 | **Subscribe-then-read**                                                | On join, the node subscribes to live traffic _before_ reading history, so a message can't fall into the gap between them. Any overlap is removed by the client's id-based de-duplication                                                                             |
@@ -151,7 +152,7 @@ _Go offline_, or the **20 s token** option to watch expiry and refresh happen li
 ## Testing
 
 ```bash
-npm test                    # 46 tests; no Redis needed
+npm test                    # 50 tests; no Redis needed
 REDIS_URL=redis://localhost:6379/1 npm test   # + cluster tests over real Redis
 ```
 
